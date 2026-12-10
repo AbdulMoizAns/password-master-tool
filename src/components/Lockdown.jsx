@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Skull, AlertTriangle } from 'lucide-react'
 
-export default function Lockdown({ ip, fingerprint, expiresAt }) {
+export default function Lockdown({ ip, fingerprint, expiresAt, onDismiss }) {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000)
@@ -44,6 +44,11 @@ export default function Lockdown({ ip, fingerprint, expiresAt }) {
             </div>
           </div>
         </div>
+        {onDismiss && (
+          <div className="text-center mb-4">
+            <button onClick={onDismiss} className="btn">CONTINUE AS DEMO — CLEAR THE FAKE BAN</button>
+          </div>
+        )}
         <div className="text-[10px] text-[var(--danger-dim)] text-center space-y-1">
           <div>Tampering with developer tools or attempting reverse engineering constitutes a violation of the terms of use.</div>
           <div className="mt-3 text-[var(--danger-dim)]">

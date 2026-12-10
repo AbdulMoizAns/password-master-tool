@@ -1,4 +1,4 @@
-// Top 20 most common leaked passwords (k-anonymity friendly dictionary)
+// Top 20 most common leaked passwords (instant offline dictionary)
 export const TOP_20_COMMON = [
   '123456', 'password', '123456789', '12345678', '12345',
   '111111', '1234567', 'sunshine', 'qwerty', 'iloveyou',
@@ -11,14 +11,25 @@ export function isInTop20(pwd) {
   return TOP_20_COMMON.includes(pwd.toLowerCase())
 }
 
-// Calculate character set size based on which categories are present
+// Character pool size. Handles non-Latin scripts (Urdu, Arabic, Hindi, CJK).
 export function getCharsetSize(pwd) {
   if (!pwd) return 0
   let size = 0
   if (/[a-z]/.test(pwd)) size += 26
   if (/[A-Z]/.test(pwd)) size += 26
   if (/\d/.test(pwd)) size += 10
-  if (/[^A-Za-z0-9]/.test(pwd)) size += 33
+  if (/[!-/:-@[-`{-~]/.test(pwd)) size += 33
+  if (/[\u00C0-\u024F]/.test(pwd)) size += 100   // Latin extended
+  if (/[\u0370-\u03FF]/.test(pwd)) size += 70    // Greek
+  if (/[\u0400-\u04FF]/.test(pwd)) size += 66    // Cyrillic
+  if (/[\u0590-\u05FF]/.test(pwd)) size += 27    // Hebrew
+  if (/[\u0600-\u06FF]/.test(pwd)) size += 40    // Arabic / Urdu
+  if (/[\u0900-\u097F]/.test(pwd)) size += 60    // Devanagari
+  if (/[\u0980-\u09FF]/.test(pwd)) size += 55    // Bengali
+  if (/[\u0A00-\u0D7F]/.test(pwd)) size += 60    // Other Indic
+  if (/[\u3040-\u30FF]/.test(pwd)) size += 100   // Kana
+  if (/[\uAC00-\uD7AF]/.test(pwd)) size += 1100  // Hangul
+  if (/[\u3400-\u9FFF]/.test(pwd)) size += 3000  // CJK
   return size
 }
 
@@ -96,6 +107,12 @@ export async function sha256(str) {
   return Array.from(new Uint8Array(hash)).map(b => b.toString(16).padStart(2, '0')).join('')
 }
 
+export async function sha512(str) {
+  const buf = new TextEncoder().encode(str)
+  const hash = await crypto.subtle.digest('SHA-512', buf)
+  return Array.from(new Uint8Array(hash)).map(b => b.toString(16).padStart(2, '0')).join('')
+}
+
 // HIBP k-anonymity check
 // Sends only the first 5 chars of the SHA-1 hash. Never sends the plaintext.
 export async function checkHIBP(password) {
@@ -153,11 +170,11 @@ export function generateSecurePassword({
   return chars.join('')
 }
 
-function pickRandom(charset) {
+export function pickRandom(charset) {
   return charset[randomInt(0, charset.length - 1)]
 }
 
-function randomInt(min, max) {
+export function randomInt(min, max) {
   const range = max - min + 1
   const maxUint32 = 0xffffffff
   const limit = maxUint32 - (maxUint32 % range)
@@ -181,4 +198,26 @@ export function auditAdvice(pwd) {
   for (const s of seqs) advice.push(`⚠️ ${s} detected`)
   if (/^(.)\1+$/.test(pwd)) advice.push('❌ All characters are identical')
   return advice
+}
+
+// Single letter grade for the hero panel and the health dashboard.
+export function gradePassword(pwd, { common = false, breached = false } = {}) {
+  if (!pwd) return { letter: '—', label: 'EMPTY', color: '#666', score: 0, entropy: 0 }
+  let score = Math.min(100, Math.round(shannonEntropy(pwd)))
+  const seqs = detectSequences(pwd)
+  if (common) score = Math.min(score, 15)
+  if (isInTop20(pwd)) score = Math.min(score, 5)
+  if (breached) score = Math.min(score, 10)
+  score = Math.max(0, score - seqs.length * 5)
+
+  let letter = 'F'
+  let label = 'CRITICAL'
+  let color = 'var(--danger)'
+  if (score >= 100) { letter = 'A+'; label = 'QUANTUM-GRADE'; color = 'var(--accent)' }
+  else if (score >= 80) { letter = 'A'; label = 'EXCELLENT'; color = 'var(--accent)' }
+  else if (score >= 65) { letter = 'B'; label = 'STRONG'; color = '#00c8ff' }
+  else if (score >= 50) { letter = 'C'; label = 'MODERATE'; color = 'var(--warning)' }
+  else if (score >= 35) { letter = 'D'; label = 'WEAK'; color = 'var(--warning)' }
+  else if (score >= 20) { letter = 'E'; label = 'VERY WEAK'; color = 'var(--danger)' }
+  return { letter, label, color, score, entropy: shannonEntropy(pwd) }
 }

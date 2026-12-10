@@ -2,7 +2,16 @@ import { useState, useMemo } from 'react'
 import { Copy, Check, RefreshCw, ChevronDown, ChevronUp } from 'lucide-react'
 import { generateSecurePassword, shannonEntropy, bruteForceTime, formatTime } from '../lib/security'
 
+const PRESETS = [
+  { id: 'login', label: 'LOGIN', length: 16, upper: true, lower: true, numbers: true, symbols: true },
+  { id: 'email', label: 'EMAIL', length: 20, upper: true, lower: true, numbers: true, symbols: true },
+  { id: 'wifi', label: 'WI-FI', length: 24, upper: true, lower: true, numbers: true, symbols: true },
+  { id: 'banking', label: 'BANKING', length: 14, upper: true, lower: true, numbers: true, symbols: false },
+  { id: 'router', label: 'ROUTER', length: 12, upper: true, lower: true, numbers: true, symbols: false },
+]
+
 export default function Generator({ onGenerated, attackSpeed }) {
+  const [preset, setPreset] = useState('login')
   const [length, setLength] = useState(16)
   const [useUpper, setUseUpper] = useState(true)
   const [useLower, setUseLower] = useState(true)
@@ -11,6 +20,15 @@ export default function Generator({ onGenerated, attackSpeed }) {
   const [refreshKey, setRefreshKey] = useState(0)
   const [copied, setCopied] = useState(false)
   const [showAdvanced, setShowAdvanced] = useState(false)
+
+  function applyPreset(p) {
+    setPreset(p.id)
+    setLength(p.length)
+    setUseUpper(p.upper)
+    setUseLower(p.lower)
+    setUseNumbers(p.numbers)
+    setUseSymbols(p.symbols)
+  }
 
   const pwd = useMemo(() => {
     return generateSecurePassword({ length, useUpper, useLower, useNumbers, useSymbols })
@@ -45,6 +63,18 @@ export default function Generator({ onGenerated, attackSpeed }) {
       <div className="bento-panel-header">
         <h2 className="bento-panel-title">[ generator.elf ]</h2>
         <div className="bento-panel-badge">CRYPTO-SECURE</div>
+      </div>
+
+      <div className="no-select mb-3">
+        <div className="text-[10px] tracking-widest text-muted mb-1">PRESET</div>
+        <div className="flex flex-wrap gap-1">
+          {PRESETS.map(p => (
+            <button key={p.id} onClick={() => applyPreset(p)}
+              className={`text-[10px] px-2 py-1 rounded border tracking-wider transition-all ${preset === p.id ? 'border-[var(--accent)] neon-text-sm bg-[rgba(0,255,65,0.08)]' : 'border-[var(--border-subtle)] text-muted hover:border-[var(--border-default)]'}`}>
+              {p.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       <div className="mb-3">

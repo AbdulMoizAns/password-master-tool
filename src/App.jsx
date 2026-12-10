@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import Header from './components/Header'
+import TabBar from './components/TabBar'
 import BootSequence from './components/BootSequence'
 import Analyzer from './components/Analyzer'
 import Generator from './components/Generator'
@@ -15,12 +16,25 @@ import ClipboardProtection from './components/ClipboardProtection'
 import HotkeyHud from './components/HotkeyHud'
 import EntropyWaveform from './components/EntropyWaveform'
 import SimilarityMonitor from './components/SimilarityMonitor'
+import PassphraseGenerator from './components/PassphraseGenerator'
+import PinGenerator from './components/PinGenerator'
+import BulkGenerator from './components/BulkGenerator'
+import BreachEmailCheck from './components/BreachEmailCheck'
+import BatchAudit from './components/BatchAudit'
+import PolicyTester from './components/PolicyTester'
+import HashPlayground from './components/HashPlayground'
+import TotpImport from './components/TotpImport'
+import TwoFactorQuiz from './components/TwoFactorQuiz'
+import ShareCard from './components/ShareCard'
+import EmbedWidget from './components/EmbedWidget'
 import Blog from './components/Blog'
 import PostPage from './components/PostPage'
 import { shannonEntropy } from './lib/security'
 
 const BAN_KEYS = ['_sec_ban', '_cache_ts', '_sentinel_lock', '_pm_session_ban']
 const BAN_DURATION_MS = 7 * 24 * 60 * 60 * 1000
+const BOOT_KEY = '_pm_booted'
+const TABS = ['analyze', 'generate', 'tools', 'learn']
 
 function generateFakeIP() {
   const r = () => Math.floor(Math.random() * 254) + 1
@@ -48,12 +62,19 @@ function writeBan(ip, fp, expiresAt) {
   const payload = JSON.stringify({ ip, fingerprint: fp, expiresAt, ts: Date.now() })
   try { for (const k of BAN_KEYS) localStorage.setItem(k, payload) } catch { /* noop */ }
 }
+function readHashTab() {
+  const h = window.location.hash.replace('#', '')
+  return TABS.includes(h) ? h : 'analyze'
+}
 
 export default function App() {
-  const [booted, setBooted] = useState(false)
+  const [booted, setBooted] = useState(() => {
+    try { return sessionStorage.getItem(BOOT_KEY) === '1' } catch { return false }
+  })
   const [password, setPassword] = useState('')
   const [attackSpeed, setAttackSpeed] = useState(1_000_000_000)
   const [lockdown, setLockdown] = useState(() => readBan())
+  const [tab, setTab] = useState(readHashTab)
   const [screen, setScreen] = useState('tool')
   const [selectedPost, setSelectedPost] = useState(null)
   const [entropyHistory, setEntropyHistory] = useState([])
@@ -74,6 +95,27 @@ export default function App() {
     }, 400)
     return () => clearTimeout(timer)
   }, [password])
+
+  // Tab state lives in the URL hash so a link opens the same tab.
+  useEffect(() => {
+    if (screen !== 'tool') return
+    try { window.history.replaceState(null, '', `#${tab}`) } catch { /* noop */ }
+  }, [tab, screen])
+
+  useEffect(() => {
+    function onHashChange() { setTab(readHashTab()) }
+    window.addEventListener('hashchange', onHashChange)
+    return () => window.removeEventListener('hashchange', onHashChange)
+  }, [])
+
+  const changeTab = useCallback(next => {
+    if (next === 'learn') {
+      setScreen('blog')
+      return
+    }
+    setScreen('tool')
+    setTab(next)
+  }, [])
 
   const triggerLockdown = useCallback(() => {
     const now = Date.now()
@@ -111,13 +153,13 @@ export default function App() {
     function onKey(e) {
       const k = e.key?.toLowerCase()
       if (e.key === 'F12') { e.preventDefault(); triggerLockdown(); return }
-      if ((e.ctrlKey || e.metaKey) && e.shiftKey && (k === 'i' || k === 'I' || k === 'j' || k === 'J' || k === 'c' || k === 'C')) {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && (k === 'i' || k === 'j' || k === 'c')) {
         e.preventDefault(); triggerLockdown(); return
       }
-      if ((e.ctrlKey || e.metaKey) && (k === 'u' || k === 'U' || k === 's' || k === 'S' || k === 'p' || k === 'P')) {
+      if ((e.ctrlKey || e.metaKey) && (k === 'u' || k === 's' || k === 'p')) {
         e.preventDefault(); return
       }
-      if (e.metaKey && e.altKey && (k === 'i' || k === 'I')) { e.preventDefault(); triggerLockdown(); return }
+      if (e.metaKey && e.altKey && k === 'i') { e.preventDefault(); triggerLockdown(); return }
     }
     window.addEventListener('keydown', onKey, { capture: true })
     return () => window.removeEventListener('keydown', onKey, { capture: true })
@@ -143,8 +185,23 @@ export default function App() {
 
   function onContextMenu(e) { e.preventDefault(); return false }
 
+  function finishBoot() {
+    try { sessionStorage.setItem(BOOT_KEY, '1') } catch { /* noop */ }
+    setBooted(true)
+  }
+
   if (lockdown) {
-    return <Lockdown ip={lockdown.ip} fingerprint={lockdown.fp} expiresAt={lockdown.expiresAt} />
+    return (
+      <Lockdown
+        ip={lockdown.ip}
+        fingerprint={lockdown.fp}
+        expiresAt={lockdown.expiresAt}
+        onDismiss={() => {
+          try { for (const k of BAN_KEYS) localStorage.removeItem(k) } catch { /* noop */ }
+          setLockdown(null)
+        }}
+      />
+    )
   }
 
   if (!booted) {
@@ -153,7 +210,7 @@ export default function App() {
         <div className="crt-scanlines" />
         <div className="crt-vignette" />
         <Header />
-        <BootSequence onComplete={() => setBooted(true)} />
+        <BootSequence onComplete={finishBoot} />
         <Footer />
       </div>
     )
@@ -164,7 +221,9 @@ export default function App() {
   }
 
   if (screen === 'blog') {
-    return <Blog onOpenPost={(post, back) => { if (back) setScreen('tool'); else { setSelectedPost(post); setScreen('post') } }} />
+    return <Blog onOpenPost={(post, back) => {
+      if (back) { setScreen('tool'); setTab('analyze') } else { setSelectedPost(post); setScreen('post') }
+    }} />
   }
 
   return (
@@ -173,65 +232,67 @@ export default function App() {
       <div className="crt-vignette" />
       <div className="max-w-7xl mx-auto">
         <Header />
+        <TabBar tab={tab} onChange={changeTab} />
 
-        {/* Navigation bar */}
-        <div className="no-select mb-4 bento-panel flex items-center justify-between">
-          <div className="text-[10px] text-muted tracking-widest">TERMINAL MODE</div>
-          <button onClick={() => setScreen('blog')} className="btn btn-primary">
-            SECURITY BLOG →
-          </button>
-        </div>
+        {tab === 'analyze' && (
+          <>
+            <Analyzer password={password} setPassword={setPassword} attackSpeed={attackSpeed} setAttackSpeed={setAttackSpeed} />
 
-        {/* Row 1: Analyzer + Generator */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-4">
-          <Analyzer password={password} setPassword={setPassword} attackSpeed={attackSpeed} setAttackSpeed={setAttackSpeed} />
-          <Generator onGenerated={setPassword} attackSpeed={attackSpeed} />
-        </div>
-
-        {/* Entropy Waveform (full width) */}
-        <div className="mb-4">
-          <EntropyWaveform entropy={shannonEntropy(password)} />
-        </div>
-
-        {/* Row 2: Vault + Comparison Matrix */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-4">
-          <Vault />
-          <ComparisonMatrix />
-        </div>
-
-        {/* Row 3: DictAttack + TOTP */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-4">
-          <DictAttack />
-          <TotpWidget />
-        </div>
-
-        {/* Row 4: StrengthChart + SimilarityMonitor */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-4">
-          <StrengthChart history={entropyHistory} />
-          <SimilarityMonitor currentPassword={password} history={passwordHistory} />
-        </div>
-
-        {/* Diagnostic Export (full width) */}
-        <div className="mb-4">
-          <DiagnosticExport password={password} attackSpeed={attackSpeed} history={entropyHistory} sessionStart={sessionStart} />
-        </div>
-
-        {/* Blog link */}
-        <div className="no-select mb-4 bento-panel">
-          <div className="flex items-center justify-between">
-            <div>
-              <div className="text-xs neon-text font-bold tracking-widest">SECURITY EDUCATION BLOG</div>
-              <div className="text-[10px] text-muted">55+ articles on passwords, breaches, phishing &amp; privacy</div>
+            <div className="mt-4">
+              <EntropyWaveform entropy={shannonEntropy(password)} />
             </div>
-            <button onClick={() => setScreen('blog')} className="btn btn-primary">
-              BROWSE →
-            </button>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mt-4">
+              <StrengthChart history={entropyHistory} />
+              <SimilarityMonitor currentPassword={password} history={passwordHistory} />
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mt-4">
+              <ShareCard password={password} attackSpeed={attackSpeed} />
+              <DiagnosticExport password={password} attackSpeed={attackSpeed} history={entropyHistory} sessionStart={sessionStart} />
+            </div>
+
+            <div className="no-select mt-4 bento-panel flex items-center justify-between gap-3">
+              <div>
+                <div className="text-xs neon-text font-bold tracking-widest">SECURITY EDUCATION BLOG</div>
+                <div className="text-[11px] text-muted">100 articles on passwords, breaches, phishing &amp; privacy</div>
+              </div>
+              <button onClick={() => changeTab('learn')} className="btn btn-primary">BROWSE →</button>
+            </div>
+          </>
+        )}
+
+        {tab === 'generate' && (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <Generator onGenerated={setPassword} attackSpeed={attackSpeed} />
+            <PassphraseGenerator onGenerated={setPassword} />
+            <PinGenerator />
+            <BulkGenerator />
           </div>
-        </div>
+        )}
+
+        {tab === 'tools' && (
+          <>
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <Vault />
+              <ComparisonMatrix />
+              <BreachEmailCheck />
+              <BatchAudit />
+              <PolicyTester />
+              <HashPlayground />
+              <TotpWidget />
+              <TotpImport />
+              <DictAttack />
+              <TwoFactorQuiz />
+            </div>
+            <div className="mt-4">
+              <EmbedWidget />
+            </div>
+          </>
+        )}
 
         <Footer />
 
-        {/* Floating UI */}
         <ClipboardProtection />
         <HotkeyHud />
       </div>

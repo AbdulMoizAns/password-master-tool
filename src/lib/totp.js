@@ -1,4 +1,4 @@
-// TOTP (RFC 6238) educational implementation
+// TOTP (RFC 6238) implementation
 
 async function hmacSha1(keyBytes, data) {
   const key = await crypto.subtle.importKey('raw', keyBytes, { name: 'HMAC', hash: 'SHA-1' }, false, ['sign'])
@@ -41,20 +41,37 @@ function truncate(hmac) {
                ((hmac[offset + 1] & 0xff) << 16) |
                ((hmac[offset + 2] & 0xff) << 8) |
                (hmac[offset + 3] & 0xff)
-  return code % 1000000
+  return code
 }
 
-export async function generateTOTP(secretB32, timeStep = 30) {
-  const counter = Math.floor(Date.now() / 1000 / timeStep)
+export async function generateTOTP(secretB32, period = 30, digits = 6) {
+  const counter = Math.floor(Date.now() / 1000 / period)
   const keyBytes = base32decode(secretB32)
   const msg = counterBytes(counter)
   const hmac = await hmacSha1(keyBytes, msg)
-  const code = truncate(hmac)
-  const totp = String(code).padStart(6, '0')
-  const expiresIn = timeStep - (Math.floor(Date.now() / 1000) % timeStep)
+  const code = truncate(hmac) % Math.pow(10, digits)
+  const totp = String(code).padStart(digits, '0')
+  const expiresIn = period - (Math.floor(Date.now() / 1000) % period)
   return { totp, expiresIn, secret: secretB32 }
 }
 
 export function createTOTPSecret() {
   return generateBase32Secret(16)
+}
+
+// Parse an otpauth://totp/... URI (from a QR export or authenticator setup link).
+export function parseOtpauth(uri) {
+  try {
+    const url = new URL(String(uri).trim())
+    if (!url.protocol.startsWith('otpauth')) return null
+    const secret = (url.searchParams.get('secret') || '').toUpperCase().replace(/[^A-Z2-7]/g, '')
+    if (!secret) return null
+    const digits = Math.min(8, Math.max(6, parseInt(url.searchParams.get('digits') || '6', 10) || 6))
+    const period = Math.min(120, Math.max(15, parseInt(url.searchParams.get('period') || '30', 10) || 30))
+    const path = decodeURIComponent(url.pathname.replace(/^\/+/, ''))
+    const issuer = url.searchParams.get('issuer') || (path.includes(':') ? path.split(':')[0] : '')
+    return { secret, digits, period, issuer, account: path, algorithm: (url.searchParams.get('algorithm') || 'SHA1').toUpperCase() }
+  } catch {
+    return null
+  }
 }
